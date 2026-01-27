@@ -20,6 +20,8 @@ class JobResult(BaseModel):
     gpu_count: int = 0
     sysbox_runtime: bool = False
     ssh_pub_keys: list[str] | None = None
+    attestation_digest: str | None = None
+    tee_type: str | None = None
 
 
 class ValidationEvent(BaseModel):
