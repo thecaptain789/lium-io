@@ -92,6 +92,7 @@ class Validator:
             executor_connectivity_service=self.executor_connectivity_service,
             port_mapping_dao=self.port_mapping_dao,
             attestation_service=self.attestation_service,
+            backend_client=self.backend_client,
         )
         self.docker_service = DockerService(
             ssh_service=ssh_service,

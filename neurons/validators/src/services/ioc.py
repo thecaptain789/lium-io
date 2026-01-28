@@ -69,6 +69,7 @@ async def initiate_services():
         executor_connectivity_service=ioc["ExecutorConnectivityService"],
         port_mapping_dao=ioc["PortMappingDao"],
         attestation_service=ioc["AttestationService"],
+        backend_client=ioc["BackendClient"],
     )
     ioc["DockerService"] = DockerService(
         ssh_service=ioc["SSHService"],

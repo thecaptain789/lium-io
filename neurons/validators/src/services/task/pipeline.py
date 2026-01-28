@@ -10,6 +10,7 @@ from datura.requests.miner_requests import ExecutorSSHInfo
 
 from core.utils import _m
 from daos.port_mapping_dao import PortMappingDao
+from clients.backend_client import BackendClient
 from services.ssh_service import SSHService
 from services.redis_service import RedisService
 from services.collateral_contract_service import CollateralContractService
@@ -32,6 +33,7 @@ class ContextServices:
     shell: InteractiveShellService
     port_mapping: PortMappingDao
     score_calculator: Callable[[str, bool, bool, str, bool, int], Tuple[float, float, str]]
+    backend: BackendClient
 
 
 @dataclass(frozen=True)
@@ -82,6 +84,8 @@ class Context(BaseModel):
     pipeline_id: str
     executor: ExecutorSSHInfo
     miner_hotkey: str
+    miner_address: str
+    miner_port: int
     ssh: asyncssh.SSHClientConnection
     runner: SSHCommandRunner
     verified: dict = {}
