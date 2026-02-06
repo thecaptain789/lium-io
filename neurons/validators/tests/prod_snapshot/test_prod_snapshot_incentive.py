@@ -1,8 +1,13 @@
 """Production snapshot tests for incentive algorithms.
 
 Validates that the incentive code produces the same results as production
-Loki logs captured on 2026-02-06. This ensures refactoring doesn't break
-the scoring logic.
+Loki logs. This ensures refactoring doesn't break the scoring logic.
+
+Each snapshot lives in its own directory under fixtures/:
+    fixtures/snapshot_2026-02-06/
+    ├── snapshot.json          # Input data + expected outputs
+    ├── results_default.csv    # Generated CSV for default algorithm
+    └── results_rental_price.csv  # Generated CSV for rental_price algorithm
 
 Usage:
     # Normal run — asserts against saved expected values:
@@ -25,11 +30,9 @@ from incentive.base import BaseIncentive
 from incentive.config import IncentiveConfig
 from incentive.default import DefaultIncentive
 from incentive.rental_price import RentalPriceIncentive
-
 from services.task_service import JobResult
 
-SNAPSHOTS_DIR = Path(__file__).parent / "fixtures"
-SNAPSHOT_PATH = SNAPSHOTS_DIR / "snapshot_2026-02-06.json"
+FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 CSV_COLUMNS = [
     "miner_hotkey",
@@ -64,13 +67,38 @@ CSV_COLUMNS = [
 
 
 # ---------------------------------------------------------------------------
+# Auto-discover snapshot directories
+# ---------------------------------------------------------------------------
+
+def _discover_snapshot_dirs() -> list[Path]:
+    """Find all snapshot_* directories under fixtures/."""
+    if not FIXTURES_DIR.exists():
+        return []
+    return sorted(
+        d for d in FIXTURES_DIR.iterdir()
+        if d.is_dir() and d.name.startswith("snapshot_")
+    )
+
+
+SNAPSHOT_DIRS = _discover_snapshot_dirs()
+SNAPSHOT_IDS = [d.name for d in SNAPSHOT_DIRS]
+
+
+# ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
 
+@pytest.fixture(params=SNAPSHOT_DIRS, ids=SNAPSHOT_IDS)
+def snapshot_dir(request: pytest.FixtureRequest) -> Path:
+    """Parametrized fixture — yields each snapshot directory."""
+    return request.param
+
+
 @pytest.fixture
-def prod_snapshot() -> dict:
+def prod_snapshot(snapshot_dir: Path) -> dict:
     """Load production snapshot fixture."""
-    return json.loads(SNAPSHOT_PATH.read_text())
+    snapshot_path = snapshot_dir / "snapshot.json"
+    return json.loads(snapshot_path.read_text())
 
 
 @pytest.fixture
@@ -254,11 +282,11 @@ def _dump_results_csv(
                 })
 
 
-def _update_snapshot(algorithm: str, actual: dict) -> None:
+def _update_snapshot(snapshot_path: Path, algorithm: str, actual: dict) -> None:
     """Write actual results back to the snapshot JSON."""
-    snapshot = json.loads(SNAPSHOT_PATH.read_text())
+    snapshot = json.loads(snapshot_path.read_text())
     snapshot[f"expected_output_{algorithm}"] = actual
-    SNAPSHOT_PATH.write_text(json.dumps(snapshot, indent=2) + "\n")
+    snapshot_path.write_text(json.dumps(snapshot, indent=2) + "\n")
 
 
 def _assert_snapshot(expected: dict, incentive: BaseIncentive) -> None:
@@ -291,25 +319,26 @@ def _assert_snapshot(expected: dict, incentive: BaseIncentive) -> None:
 
 
 async def _run_snapshot_test(
+    snapshot_dir: Path,
     prod_snapshot: dict,
     mock_redis: AsyncMock,
     algorithm: str,
     update: bool,
 ) -> None:
     """Run incentive pipeline, dump CSV, assert or update snapshot."""
+    snapshot_path = snapshot_dir / "snapshot.json"
     incentive = _create_incentive(prod_snapshot, mock_redis, algorithm)
     await incentive.caluclate_mining_scores()
 
     # Dump CSV
     hourly_emission_usd = _calc_hourly_emission_usd(prod_snapshot)
-    # ~$120/hr with defaults ($400 TAO, 0.001 alpha)
-    csv_path = SNAPSHOTS_DIR / f"snapshot_2026-02-06_results_{algorithm}.csv"
+    csv_path = snapshot_dir / f"results_{algorithm}.csv"
     _dump_results_csv(incentive, csv_path, hourly_emission_usd)
 
     # Assert or Update
     actual = _extract_actual_output(incentive)
     if update:
-        _update_snapshot(algorithm, actual)
+        _update_snapshot(snapshot_path, algorithm, actual)
         pytest.skip(f"Snapshot updated: expected_output_{algorithm}")
     else:
         expected = prod_snapshot.get(f"expected_output_{algorithm}")
@@ -326,6 +355,7 @@ async def _run_snapshot_test(
 
 @pytest.mark.asyncio
 async def test_prod_snapshot_default(
+    snapshot_dir: Path,
     prod_snapshot: dict,
     mock_redis_from_snapshot: AsyncMock,
     prod_settings: None,
@@ -333,12 +363,13 @@ async def test_prod_snapshot_default(
 ):
     """Default incentive pipeline against production snapshot."""
     await _run_snapshot_test(
-        prod_snapshot, mock_redis_from_snapshot, "default", update_snapshot,
+        snapshot_dir, prod_snapshot, mock_redis_from_snapshot, "default", update_snapshot,
     )
 
 
 @pytest.mark.asyncio
 async def test_prod_snapshot_rental_price(
+    snapshot_dir: Path,
     prod_snapshot: dict,
     mock_redis_from_snapshot: AsyncMock,
     prod_settings: None,
@@ -346,5 +377,5 @@ async def test_prod_snapshot_rental_price(
 ):
     """Rental price incentive pipeline against production snapshot."""
     await _run_snapshot_test(
-        prod_snapshot, mock_redis_from_snapshot, "rental_price", update_snapshot,
+        snapshot_dir, prod_snapshot, mock_redis_from_snapshot, "rental_price", update_snapshot,
     )
